@@ -1,0 +1,40 @@
+package com.demo.chatbot.model;
+
+import jakarta.persistence.*;
+
+@Entity
+public class Professional {
+    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+    private String name;
+    private String serviceType;
+    private String location;
+    private double lat;
+    private double lng;
+    private boolean available;
+
+    public Professional() {}
+
+    public Professional(String name, String serviceType, String location, double lat, double lng, boolean available) {
+        this.name = name;
+        this.serviceType = serviceType;
+        this.location = location;
+        this.lat = lat;
+        this.lng = lng;
+        this.available = available;
+    }
+
+    public Long getId() { return id; }
+    public String getName() { return name; }
+    public void setName(String name) { this.name = name; }
+    public String getServiceType() { return serviceType; }
+    public void setServiceType(String serviceType) { this.serviceType = serviceType; }
+    public String getLocation() { return location; }
+    public void setLocation(String location) { this.location = location; }
+    public double getLat() { return lat; }
+    public void setLat(double lat) { this.lat = lat; }
+    public double getLng() { return lng; }
+    public void setLng(double lng) { this.lng = lng; }
+    public boolean isAvailable() { return available; }
+    public void setAvailable(boolean available) { this.available = available; }
+}
