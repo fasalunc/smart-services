@@ -1,7 +1,7 @@
 package com.demo.chatbot.service;
 
 import com.demo.chatbot.model.ServiceType;
-import com.demo.chatbot.repo.ServiceTypeRepository;
+import com.demo.chatbot.repository.ServiceTypeRepository;
 import org.springframework.stereotype.Service;
 
 import jakarta.annotation.PostConstruct;

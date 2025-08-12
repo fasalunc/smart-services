@@ -62,13 +62,13 @@ h1 {
 
 .chat-box-header-actions-table {
   border-collapse: separate;
-  border-spacing: 4px 0;
+  border-spacing: 2px 0; /* reduced spacing */
   background: transparent;
   margin-left: auto;
 }
 
 .chat-box-header-actions-table td {
-  padding: 0;
+  padding: 0 2px; /* reduced horizontal padding */
   background: transparent;
   vertical-align: middle;
 }
@@ -78,20 +78,30 @@ h1 {
   background: none;
   border: none;
   cursor: pointer;
-  padding: 6px 8px;
+  padding: 2px 4px; /* smaller padding */
   color: #fff;
   display: flex;
   align-items: center;
   justify-content: center;
-  min-width: 32px;
-  min-height: 32px;
+  min-width: 24px; /* smaller min width */
+  min-height: 24px; /* smaller min height */
   border-radius: 4px;
 }
 
-.minimize-btn:hover,
-.refresh-icon-btn:hover {
-  background: #333;
-  border-radius: 4px;
+.minimize-btn svg,
+.refresh-icon-btn svg {
+  width: 16px !important; /* smaller icon */
+  height: 16px !important;
+}
+
+/* Remove absolute positioning from .refresh-icon-btn */
+.refresh-icon-btn {
+  position: static;
+  right: unset;
+  top: unset;
+  padding: 2px 4px;
+  display: inline-flex;
+  align-items: center;
 }
 
 .bot {
@@ -226,10 +236,8 @@ h1 {
   background: transparent;
   border: none;
   cursor: pointer;
-  position: absolute;
-  right: 24px;
-  top: 18px;
-  padding: 0;
+  position: static;
+  padding: 2px 4px;
   display: inline-flex;
   align-items: center;
 }
@@ -240,4 +248,40 @@ h1 {
 
 .refresh-icon-btn:hover .refresh-icon {
   transform: rotate(-90deg);
+}
+
+.service-suggestions-dropdown {
+  background: #fff;
+  border: 1px solid #c3d0e8;
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(60, 60, 120, 0.08);
+  margin: 12px 0;
+  padding: 12px;
+}
+.service-suggestions-dropdown-btn {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid #c3d0e8;
+  border-radius: 6px;
+  background: #f7faff;
+  cursor: pointer;
+  text-align: left;
+}
+.service-suggestions-dropdown-list {
+  box-shadow: 0 4px 16px rgba(60, 60, 120, 0.08);
+}
+.service-suggestions-dropdown-item {
+  padding: 8px 12px;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.service-suggestions-dropdown-item:hover {
+  background: #e3edff;
+}
+.service-suggestions-search {
+  width: 96%;
+  padding: 6px 10px;
+  margin-bottom: 6px;
+  border: 1px solid #c3d0e8;
+  border-radius: 6px;
 }

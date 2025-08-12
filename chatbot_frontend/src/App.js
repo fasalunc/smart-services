@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
 import './App.css';
 
@@ -30,6 +30,16 @@ function App() {
   const [resolvedLocationName, setResolvedLocationName] = useState('');
   const [mockGoogleMaps, setMockGoogleMaps] = useState(false);
   const [minimized, setMinimized] = useState(false);
+  const [availableServices, setAvailableServices] = useState([]);
+  const [serviceSuggestionsPage, setServiceSuggestionsPage] = useState(0);
+  const [serviceSuggestionsTotal, setServiceSuggestionsTotal] = useState(0);
+  const [serviceSuggestionsSize] = useState(10);
+  const [showServiceSuggestions, setShowServiceSuggestions] = useState(false);
+  const [serviceSearch, setServiceSearch] = useState('');
+  const [selectedService, setSelectedService] = useState('');
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const dropdownRef = useRef(null);
+  const [loadingServices, setLoadingServices] = useState(false);
 
   // Load config from public/config.json
   useEffect(() => {
@@ -60,12 +70,28 @@ function App() {
     setMessages((prev) => [...prev, { sender: 'user', text: input }]);
 
     if (step === 'askService') {
-      // Send input to backend to extract serviceType using OpenAI
       try {
-        const res = await axios.post('/api/extractServiceType', { query: input.trim() });
+        const res = await axios.post(
+          `/api/extractServiceType?page=0&size=${serviceSuggestionsSize}`,
+          { query: input.trim() }
+        );
         const extractedServiceType = res.data.serviceType;
-        // Debug: Show what serviceType was extracted
-        // setMessages((prev) => [...prev, { sender: 'bot', text: `DEBUG: Extracted serviceType: ${extractedServiceType}` }]);
+        // If backend returns suggestions
+        if (res.data.message && res.data.availableServices) {
+          setMessages((prev) => [
+            ...prev,
+            { sender: 'bot', text: res.data.message }
+          ]);
+          setAvailableServices(res.data.availableServices);
+          setServiceSuggestionsTotal(res.data.totalServices || 0);
+          setShowServiceSuggestions(true);
+          setInput('');
+          setSelectedService('');
+          setServiceSearch('');
+          setServiceSuggestionsPage(0);
+          setDropdownOpen(false);
+          return;
+        }
         if (!extractedServiceType) {
           setMessages((prev) => [
             ...prev,
@@ -80,10 +106,11 @@ function App() {
           { sender: 'bot', text: `Please share your location or type your city.` }
         ]);
         setStep('askLocation');
+        setShowServiceSuggestions(false);
       } catch (err) {
         setMessages((prev) => [
           ...prev,
-          { sender: 'bot', text: 'Error identifying service type.' }
+          { sender: 'bot', text: 'Error identifying professional.' }
         ]);
       }
     } else if (step === 'askLocation') {
@@ -94,6 +121,70 @@ function App() {
       setStep('done');
     }
     setInput('');
+  };
+
+  // Fetch services for dropdown (with search and pagination)
+  const fetchServices = async (search, page, append = false) => {
+    setLoadingServices(true);
+    try {
+      const res = await axios.post(
+        `/api/extractServiceType?page=${page}&size=${serviceSuggestionsSize}`,
+        { query: search }
+      );
+      if (res.data.availableServices) {
+        setAvailableServices(prev =>
+          append ? [...prev, ...res.data.availableServices] : res.data.availableServices
+        );
+        setServiceSuggestionsTotal(res.data.totalServices || 0);
+        setServiceSuggestionsPage(page);
+      }
+    } finally {
+      setLoadingServices(false);
+    }
+  };
+
+  // Handle dropdown open
+  const handleDropdownOpen = () => {
+    setDropdownOpen(true);
+    if (availableServices.length === 0) {
+      fetchServices(serviceSearch, 0, false);
+    }
+  };
+
+  // Handle dropdown close
+  const handleDropdownClose = () => {
+    setDropdownOpen(false);
+  };
+
+  // Handle search input for services
+  const handleServiceSearchChange = (e) => {
+    const value = e.target.value;
+    setServiceSearch(value);
+    setAvailableServices([]);
+    setServiceSuggestionsPage(0);
+    fetchServices(value, 0, false);
+  };
+
+  // Handle infinite scroll in dropdown
+  const handleDropdownScroll = (e) => {
+    const { scrollTop, scrollHeight, clientHeight } = e.target;
+    if (
+      !loadingServices &&
+      scrollTop + clientHeight >= scrollHeight - 10 &&
+      availableServices.length < serviceSuggestionsTotal
+    ) {
+      fetchServices(serviceSearch, serviceSuggestionsPage + 1, true);
+    }
+  };
+
+  // Handle selecting a service from dropdown
+  const handleServiceSuggestionSelect = (service) => {
+    setInput(service);
+    setShowServiceSuggestions(false);
+    setDropdownOpen(false);
+    setTimeout(() => {
+      handleSend();
+    }, 0);
   };
 
   // Handle "Use my current location" button click
@@ -177,7 +268,7 @@ function App() {
         const professionals = res.data
           .map(
             (pro) =>
-              `${pro.name} (${pro.serviceType}) - ${pro.phone} - ${pro.address}`
+              `${pro.name} (${pro.serviceType})${pro.address ? ' - ' + pro.address : ''}${pro.phone && pro.phone !== 'N/A' ? ' - ' + pro.phone : ''}`
           )
           .join('\n');
         setMessages((prev) => [
@@ -270,6 +361,65 @@ function App() {
                 ))}
               </div>
             ))}
+            {/* Service suggestions dropdown with search and infinite scroll */}
+            {showServiceSuggestions && (
+              <div className="service-suggestions-dropdown">
+                <div>Available services:</div>
+                <div style={{ position: 'relative', margin: '8px 0' }}>
+                  <button
+                    className="service-suggestions-dropdown-btn"
+                    onClick={dropdownOpen ? handleDropdownClose : handleDropdownOpen}
+                  >
+                    {selectedService || "Select a service"}
+                  </button>
+                  {dropdownOpen && (
+                    <div
+                      className="service-suggestions-dropdown-list"
+                      ref={dropdownRef}
+                      onScroll={handleDropdownScroll}
+                      style={{
+                        position: 'absolute',
+                        top: '100%',
+                        left: 0,
+                        right: 0,
+                        maxHeight: '180px',
+                        overflowY: 'auto',
+                        background: '#fff',
+                        border: '1px solid #c3d0e8',
+                        borderRadius: '6px',
+                        zIndex: 10,
+                        marginTop: '2px'
+                      }}
+                    >
+                      <input
+                        type="text"
+                        className="service-suggestions-search"
+                        placeholder="Search services..."
+                        value={serviceSearch}
+                        onChange={handleServiceSearchChange}
+                        style={{ width: '96%', margin: '6px 2%', marginBottom: 6 }}
+                        autoFocus
+                      />
+                      {availableServices.length === 0 && !loadingServices && (
+                        <div style={{ padding: 8, color: '#888' }}>No services found</div>
+                      )}
+                      {availableServices.map((service, idx) => (
+                        <div
+                          key={idx}
+                          className="service-suggestions-dropdown-item"
+                          onClick={() => handleServiceSuggestionSelect(service)}
+                        >
+                          {service}
+                        </div>
+                      ))}
+                      {loadingServices && (
+                        <div style={{ padding: 8, color: '#888' }}>Loading...</div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
           <div className="input-box">
             {step === 'askLocation' && (

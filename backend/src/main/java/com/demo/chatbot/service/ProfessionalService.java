@@ -1,4 +1,3 @@
-
 package com.demo.chatbot.service;
 
 import com.demo.chatbot.model.Professional;
@@ -18,9 +17,7 @@ public class ProfessionalService {
     }
 
     public List<Professional> findNearest(String serviceType, double userLat, double userLng) {
-        List<Professional> all = repo.findAll().stream()
-                .filter(p -> p.isAvailable() && p.getServiceType().equalsIgnoreCase(serviceType))
-                .collect(Collectors.toList());
+        List<Professional> all = repo.findByServiceTypeIgnoreCaseAndAvailableTrue(serviceType);
 
         return all.stream()
                 .sorted(Comparator.comparingDouble(p -> haversine(userLat, userLng, p.getLat(), p.getLng())))
@@ -38,5 +35,14 @@ public class ProfessionalService {
                 * Math.sin(dLon/2) * Math.sin(dLon/2);
         double c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
         return R * c;
+    }
+
+    public List<Professional> findByServiceTypeAndLocation(String serviceType, String location) {
+        return repo.findAll().stream()
+                .filter(p -> p.isAvailable()
+                        && p.getServiceType().equalsIgnoreCase(serviceType)
+                        && p.getLocation() != null
+                        && p.getLocation().equalsIgnoreCase(location))
+                .collect(Collectors.toList());
     }
 }

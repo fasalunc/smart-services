@@ -1,6 +1,8 @@
 package com.demo.chatbot.controller;
 
 import com.demo.chatbot.service.ServiceTypeService;
+import com.demo.chatbot.service.ProfessionalService;
+import com.demo.chatbot.model.Professional;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
@@ -17,6 +19,9 @@ public class ChatbotController {
     @Autowired
     private ServiceTypeService serviceTypeService;
 
+    @Autowired
+    private ProfessionalService professionalService;
+
     @Value("${openai.api.key}")
     private String openaiApiKey;
 
@@ -24,7 +29,11 @@ public class ChatbotController {
     private Environment env;
 
     @PostMapping("/extractServiceType")
-    public Map<String, String> extractServiceType(@RequestBody Map<String, String> body) {
+    public Map<String, Object> extractServiceType(
+            @RequestBody Map<String, String> body,
+            @RequestParam(name = "page", required = false, defaultValue = "0") int page,
+            @RequestParam(name = "size", required = false, defaultValue = "5") int size
+    ) {
         String query = body.get("query");
         List<String> serviceTypes = serviceTypeService.getAllServiceTypes();
         String prompt = "Given the following user query, extract the exact service type from this list: "
@@ -38,8 +47,19 @@ public class ChatbotController {
         if (!serviceTypes.contains(serviceType)) {
             serviceType = "";
         }
-        Map<String, String> resp = new HashMap<>();
+        Map<String, Object> resp = new HashMap<>();
         resp.put("serviceType", serviceType);
+        if (serviceType.isEmpty()) {
+            resp.put("message", "Sorry, the requested service is not available. Please select from the available services below.");
+            // Pagination logic
+            int fromIndex = Math.max(0, page * size);
+            int toIndex = Math.min(serviceTypes.size(), fromIndex + size);
+            List<String> pagedServices = fromIndex < toIndex ? serviceTypes.subList(fromIndex, toIndex) : Collections.emptyList();
+            resp.put("availableServices", pagedServices);
+            resp.put("totalServices", serviceTypes.size());
+            resp.put("page", page);
+            resp.put("size", size);
+        }
         return resp;
     }
 
@@ -50,18 +70,22 @@ public class ChatbotController {
             @RequestParam(required = false) Double lng,
             @RequestParam(required = false) String city
     ) {
-        // Mock data, replace with your DB/service lookup
         List<Map<String, String>> professionals = new ArrayList<>();
-        List<String> serviceTypes = serviceTypeService.getAllServiceTypes();
-        if (serviceTypes.contains(serviceType)) {
-            for (int i = 1; i <= 3; i++) {
-                Map<String, String> pro = new HashMap<>();
-                pro.put("name", serviceType.substring(0, 1).toUpperCase() + serviceType.substring(1) + " Pro " + i);
-                pro.put("serviceType", serviceType);
-                pro.put("phone", "99999" + i + "000" + i);
-                pro.put("address", city != null ? city : "Local Area");
-                professionals.add(pro);
-            }
+        List<Professional> found = new ArrayList<>();
+
+        if (lat != null && lng != null) {
+            found = professionalService.findNearest(serviceType, lat, lng);
+        } else if (city != null && !city.isBlank()) {
+            found = professionalService.findByServiceTypeAndLocation(serviceType, city);
+        }
+
+        for (Professional pro : found) {
+            Map<String, String> map = new HashMap<>();
+            map.put("name", pro.getName());
+            map.put("serviceType", pro.getServiceType());
+            map.put("phone", "N/A"); // Add phone if available in your model
+            map.put("address", pro.getLocation());
+            professionals.add(map);
         }
         return professionals;
     }
