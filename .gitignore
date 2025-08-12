@@ -1,0 +1,26 @@
+# Node.js (frontend)
+node_modules/
+build/
+dist/
+.env
+.env.*.local
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+coverage/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Java/Maven (backend)
+target/
+*.log
+
+# IDE/project files
+*.iml
+*.ipr
+*.iws
+*.sublime-workspace
+*.sublime-project
