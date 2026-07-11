@@ -1,30 +1,82 @@
+# Smart-Services — SaaS Platform
 
-# Chatbot Demo (Spring Boot + React)
+A modular platform for discovering and booking local service professionals
+(plumbers, electricians, carpenters, etc.) via a chatbot interface. This repo
+now contains a **production-leaning SaaS foundation**: JWT auth with roles,
+a booking/request flow, ratings, an admin area, Postgres support, and full
+Dockerization with hard resource limits.
 
-This is a lightweight demo showing a chatbot frontend (React) calling a Spring Boot backend that returns nearest available professionals from an in-memory H2 database.
+## Stack
+- **Backend:** Spring Boot 3.2 (Java 21), Spring Security + JWT (jjwt), Spring Data JPA
+- **DB:** H2 (local dev) / PostgreSQL (prod, via `postgres` profile)
+- **Frontend:** React 18 (Create React App) chatbot SPA
+- **External integrations (all optional):** OpenAI (service-type extraction),
+  Google Maps (geocoding) — both fall back to mocks when no key is set.
 
-## Run locally (backend + frontend)
-
-### Backend (requires Java 11+ and Maven)
+## Quick start (zero keys, mocks)
 ```bash
+# Backend (needs Java 21 + Maven)
 cd backend
-mvn spring-boot:run
-```
-Backend will start on http://localhost:8080 and H2 console at http://localhost:8080/h2-console (JDBC URL: jdbc:h2:mem:chatbotdb).
+mvn spring-boot:run          # http://localhost:8080  (H2 in-memory, mock OpenAI/Maps)
 
-### Frontend (requires Node 16+)
-```bash
-cd frontend
+# Frontend (needs Node 16+)
+cd chatbot_frontend
 npm install
-npm start
+npm start                    # http://localhost:3000
 ```
-Frontend runs at http://localhost:3000 and proxies API calls to the backend (see package.json proxy).
+The SPA calls the backend directly via `REACT_APP_API_BASE` (see `chatbot_frontend/.env`
+or set the env var). Default dev value points at `http://localhost:8080`.
 
-## Demo flow
-1. Type a service (e.g., `plumber`)
-2. When prompted, provide a location (e.g., `Indiranagar` or `12.9719,77.6412`)
-3. Bot responds with nearest available professional.
+## Run with Docker (recommended — resource limited)
+```bash
+cp .env.example .env         # edit secrets/keys as needed
+docker compose up --build
+```
+Services and their hard caps (always enforced):
+| Service   | mem_limit | cpus |
+|-----------|-----------|------|
+| postgres  | 256m      | 0.5  |
+| backend   | 512m      | 1.0  |
+| frontend  | 128m      | 0.5  |
 
-## Notes for client integration
-- This demo uses Spring Boot + H2 for quick setup. For real integration with a Django backend, expose an endpoint `/api/findProfessionals?serviceType=...&lat=...&lng=...` returning the same JSON shape.
-- For production, replace H2 with Postgres/MySQL and secure the API.
+The backend JVM is tuned with `-XX:MaxRAMPercentage=75.0` so it stays inside
+its 512m container. The frontend is served as a static build by nginx (not the
+CRA dev server).
+
+Frontend: http://localhost  •  Backend API: http://localhost:8080  •  H2 console: http://localhost:8080/h2-console
+
+## Using real keys
+In `.env`:
+- `OPENAI_API_KEY=sk-...` and `MOCK_OPENAI=false` → real service-type extraction.
+- `GOOGLE_MAPS_API_KEY=...` and `MOCK_MAPS=false` → real geocoding.
+- `JWT_SECRET` → set a long random string in any non-dev deployment.
+
+## Roles & API summary
+Register at `POST /api/auth/register` (body: `email`, `password`, `role`
+= CUSTOMER | PROFESSIONAL | ADMIN). Login at `POST /api/auth/login` returns a
+JWT — send it as `Authorization: Bearer <token>`.
+
+Public (no auth):
+- `POST /api/extractServiceType` — parse free-text → known service type
+- `GET  /api/findProfessionals?serviceType=&lat=&lng=` (or `&city=`)
+- `GET  /api/professionals`, `GET /api/professionals/{id}/rating`
+
+Customer (auth):
+- `POST /api/bookings`, `GET /api/bookings/me`
+- `POST /api/ratings` (after a completed booking)
+
+Professional (auth):
+- `GET /api/bookings/professional/me`
+- `PATCH /api/bookings/{id}/status` (REQUESTED→ACCEPTED→COMPLETED/CANCELLED)
+
+Admin (auth, role ADMIN):
+- `GET/POST /api/admin/professionals`, `PATCH /api/admin/professionals/{id}`,
+  `DELETE /api/admin/professionals/{id}`
+- `GET /api/admin/bookings`, `GET /api/admin/users`
+
+## Development notes
+- `mvn test` runs unit + integration tests (auth → booking → rating flow).
+- Secrets are env-driven; nothing is committed. Default dev `JWT_SECRET` is
+  unsafe — change it for any real deployment.
+- The old empty `main` branch is unused; work happens on `master` /
+  `feat/*` branches.

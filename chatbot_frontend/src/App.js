@@ -1,22 +1,21 @@
 import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
+import api from './api';
+import { isLoggedIn, getRole, setSession, logout, getToken } from './auth';
 import './App.css';
 
-// Example service types you can map (should match backend config):
-// plumber, electrician, carpenter, painter, ac technician, gardener, pest control, appliance repair, etc.
-
-// Advanced mock data for cities and coordinates
+// Mock city/coord lookup (frontend display only; backend resolves name server-side too)
 const MOCK_CITY_LOOKUP = {
-  "bangalore": "Bangalore, Karnataka, India",
-  "hyderabad": "Hyderabad, Telangana, India",
-  "new york": "New York, NY, USA",
-  "delhi": "Delhi, India"
+  bangalore: 'Bangalore, Karnataka, India',
+  hyderabad: 'Hyderabad, Telangana, India',
+  'new york': 'New York, NY, USA',
+  delhi: 'Delhi, India'
 };
 const MOCK_COORD_LOOKUP = [
-  { lat: 12.9716, lng: 77.5946, name: "Bangalore, Karnataka, India" },
-  { lat: 17.3850, lng: 78.4867, name: "Hyderabad, Telangana, India" },
-  { lat: 28.6139, lng: 77.2090, name: "Delhi, India" },
-  { lat: 40.7128, lng: -74.0060, name: "New York, NY, USA" }
+  { lat: 12.9716, lng: 77.5946, name: 'Bangalore, Karnataka, India' },
+  { lat: 17.385, lng: 78.4867, name: 'Hyderabad, Telangana, India' },
+  { lat: 28.6139, lng: 77.209, name: 'Delhi, India' },
+  { lat: 40.7128, lng: -74.006, name: 'New York, NY, USA' }
 ];
 
 function App() {
@@ -41,47 +40,92 @@ function App() {
   const dropdownRef = useRef(null);
   const [loadingServices, setLoadingServices] = useState(false);
 
-  // Load config from public/config.json
+  // auth
+  const [loggedIn, setLoggedIn] = useState(isLoggedIn());
+  const [role, setRole] = useState(getRole());
+  const [showAuth, setShowAuth] = useState(false);
+  const [authMode, setAuthMode] = useState('login'); // login | register
+  const [authForm, setAuthForm] = useState({ email: '', password: '', role: 'CUSTOMER' });
+
+  // bookings / ratings
+  const [foundPros, setFoundPros] = useState([]);
+  const [myBookings, setMyBookings] = useState([]);
+  const [incoming, setIncoming] = useState([]);
+  const [view, setView] = useState('chat'); // chat | bookings | admin
+  const [ratingForm, setRatingForm] = useState({ proId: null, stars: 5, comment: '' });
+
   useEffect(() => {
     fetch('/config.json')
       .then((res) => res.json())
-      .then((cfg) => {
-        setMockGoogleMaps(!!cfg.mockGoogleMaps);
-      })
-      .catch(() => {
-        setMockGoogleMaps(false);
-      });
+      .then((cfg) => setMockGoogleMaps(!!cfg.mockGoogleMaps))
+      .catch(() => setMockGoogleMaps(false));
   }, []);
 
-  // Reset chat to initial state
   const resetChat = () => {
-    setMessages([
-      { sender: 'bot', text: 'Hi! What service do you need? (e.g., plumber, electrician)' }
-    ]);
+    setMessages([{ sender: 'bot', text: 'Hi! What service do you need? (e.g., plumber, electrician)' }]);
     setInput('');
     setStep('askService');
     setServiceType('');
     setLocation(null);
+    setFoundPros([]);
   };
 
+  // ---------- AUTH ----------
+  const handleAuth = async () => {
+    try {
+      const url = authMode === 'login' ? '/api/auth/login' : '/api/auth/register';
+      const res = await api.post(url, authForm);
+      setSession(res.data.token, res.data.role, res.data.userId, res.data.email);
+      setLoggedIn(true);
+      setRole(res.data.role);
+      setShowAuth(false);
+      setAuthForm({ email: '', password: '', role: 'CUSTOMER' });
+      loadBookings();
+    } catch (err) {
+      alert('Auth failed: ' + (err.response?.data?.error || 'check credentials'));
+    }
+  };
+
+  const handleLogout = () => {
+    logout();
+    setLoggedIn(false);
+    setRole(null);
+    setMyBookings([]);
+    setIncoming([]);
+    setView('chat');
+    resetChat();
+  };
+
+  const loadBookings = async () => {
+    try {
+      if (role === 'CUSTOMER') {
+        const r = await api.get('/api/bookings/me');
+        setMyBookings(r.data);
+      } else if (role === 'PROFESSIONAL') {
+        const r = await api.get('/api/bookings/professional/me');
+        setIncoming(r.data);
+      }
+    } catch (e) {
+      /* ignore */
+    }
+  };
+
+  useEffect(() => {
+    if (loggedIn) loadBookings();
+    // eslint-disable-next-line
+  }, [loggedIn, view]);
+
+  // ---------- CHATBOT ----------
   const handleSend = async () => {
     if (!input.trim()) return;
-
     setMessages((prev) => [...prev, { sender: 'user', text: input }]);
 
     if (step === 'askService') {
       try {
-        const res = await axios.post(
-          `/api/extractServiceType?page=0&size=${serviceSuggestionsSize}`,
-          { query: input.trim() }
-        );
+        const res = await api.post(`/api/extractServiceType?page=0&size=${serviceSuggestionsSize}`, { query: input.trim() });
         const extractedServiceType = res.data.serviceType;
-        // If backend returns suggestions
         if (res.data.message && res.data.availableServices) {
-          setMessages((prev) => [
-            ...prev,
-            { sender: 'bot', text: res.data.message }
-          ]);
+          setMessages((prev) => [...prev, { sender: 'bot', text: res.data.message }]);
           setAvailableServices(res.data.availableServices);
           setServiceSuggestionsTotal(res.data.totalServices || 0);
           setShowServiceSuggestions(true);
@@ -93,28 +137,18 @@ function App() {
           return;
         }
         if (!extractedServiceType) {
-          setMessages((prev) => [
-            ...prev,
-            { sender: 'bot', text: 'Sorry, I could not identify the service type. Please try again.' }
-          ]);
+          setMessages((prev) => [...prev, { sender: 'bot', text: 'Sorry, I could not identify the service type. Please try again.' }]);
           setInput('');
           return;
         }
         setServiceType(extractedServiceType);
-        setMessages((prev) => [
-          ...prev,
-          { sender: 'bot', text: `Please share your location or type your city.` }
-        ]);
+        setMessages((prev) => [...prev, { sender: 'bot', text: 'Please share your location or type your city.' }]);
         setStep('askLocation');
         setShowServiceSuggestions(false);
       } catch (err) {
-        setMessages((prev) => [
-          ...prev,
-          { sender: 'bot', text: 'Error identifying professional.' }
-        ]);
+        setMessages((prev) => [...prev, { sender: 'bot', text: 'Error identifying professional.' }]);
       }
     } else if (step === 'askLocation') {
-      // Handle manual location entry
       const locationName = await fetchLocationName(null, null, input.trim());
       setResolvedLocationName(locationName);
       await fetchProfessionals(serviceType, null, null, input.trim(), locationName);
@@ -123,18 +157,12 @@ function App() {
     setInput('');
   };
 
-  // Fetch services for dropdown (with search and pagination)
   const fetchServices = async (search, page, append = false) => {
     setLoadingServices(true);
     try {
-      const res = await axios.post(
-        `/api/extractServiceType?page=${page}&size=${serviceSuggestionsSize}`,
-        { query: search }
-      );
+      const res = await api.post(`/api/extractServiceType?page=${page}&size=${serviceSuggestionsSize}`, { query: search });
       if (res.data.availableServices) {
-        setAvailableServices(prev =>
-          append ? [...prev, ...res.data.availableServices] : res.data.availableServices
-        );
+        setAvailableServices((prev) => (append ? [...prev, ...res.data.availableServices] : res.data.availableServices));
         setServiceSuggestionsTotal(res.data.totalServices || 0);
         setServiceSuggestionsPage(page);
       }
@@ -143,20 +171,11 @@ function App() {
     }
   };
 
-  // Handle dropdown open
   const handleDropdownOpen = () => {
     setDropdownOpen(true);
-    if (availableServices.length === 0) {
-      fetchServices(serviceSearch, 0, false);
-    }
+    if (availableServices.length === 0) fetchServices(serviceSearch, 0, false);
   };
-
-  // Handle dropdown close
-  const handleDropdownClose = () => {
-    setDropdownOpen(false);
-  };
-
-  // Handle search input for services
+  const handleDropdownClose = () => setDropdownOpen(false);
   const handleServiceSearchChange = (e) => {
     const value = e.target.value;
     setServiceSearch(value);
@@ -164,71 +183,50 @@ function App() {
     setServiceSuggestionsPage(0);
     fetchServices(value, 0, false);
   };
-
-  // Handle infinite scroll in dropdown
   const handleDropdownScroll = (e) => {
     const { scrollTop, scrollHeight, clientHeight } = e.target;
-    if (
-      !loadingServices &&
-      scrollTop + clientHeight >= scrollHeight - 10 &&
-      availableServices.length < serviceSuggestionsTotal
-    ) {
+    if (!loadingServices && scrollTop + clientHeight >= scrollHeight - 10 && availableServices.length < serviceSuggestionsTotal) {
       fetchServices(serviceSearch, serviceSuggestionsPage + 1, true);
     }
   };
-
-  // Handle selecting a service from dropdown
   const handleServiceSuggestionSelect = (service) => {
     setInput(service);
     setShowServiceSuggestions(false);
     setDropdownOpen(false);
-    setTimeout(() => {
-      handleSend();
-    }, 0);
+    setTimeout(() => handleSend(), 0);
   };
 
-  // Handle "Use my current location" button click
   const handleUseCurrentLocation = async () => {
     if (navigator.geolocation) {
       setMessages((prev) => [...prev, { sender: 'user', text: 'Use my current location' }]);
-      navigator.geolocation.getCurrentPosition(async (pos) => {
-        const lat = pos.coords.latitude;
-        const lng = pos.coords.longitude;
-        setLocation({ lat, lng });
-        // Get location name from Google Maps Geocoding API
-        const locationName = await fetchLocationName(lat, lng);
-        setResolvedLocationName(locationName);
-        await fetchProfessionals(serviceType, lat, lng, null, locationName);
-        setStep('done');
-      }, async () => {
-        setMessages((prev) => [
-          ...prev,
-          { sender: 'bot', text: 'Could not get your location. Please type your city manually.' }
-        ]);
-      });
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          const lat = pos.coords.latitude;
+          const lng = pos.coords.longitude;
+          setLocation({ lat, lng });
+          const locationName = await fetchLocationName(lat, lng);
+          setResolvedLocationName(locationName);
+          await fetchProfessionals(serviceType, lat, lng, null, locationName);
+          setStep('done');
+        },
+        async () => {
+          setMessages((prev) => [...prev, { sender: 'bot', text: 'Could not get your location. Please type your city manually.' }]);
+        }
+      );
     } else {
-      setMessages((prev) => [
-        ...prev,
-        { sender: 'bot', text: 'Geolocation not supported. Please type your city manually.' }
-      ]);
+      setMessages((prev) => [...prev, { sender: 'bot', text: 'Geolocation not supported. Please type your city manually.' }]);
     }
   };
 
-  // Fetch location name using Google Maps Geocoding API
   const fetchLocationName = async (lat, lng, city) => {
     if (mockGoogleMaps) {
-      // Advanced mock: match city or coordinates
       if (city) {
         const key = city.trim().toLowerCase();
         if (MOCK_CITY_LOOKUP[key]) return MOCK_CITY_LOOKUP[key];
         return `Mocked City: ${city}`;
       }
       if (lat && lng) {
-        // Find closest mock coordinate (within ~0.1 deg)
-        const found = MOCK_COORD_LOOKUP.find(
-          (loc) =>
-            Math.abs(loc.lat - lat) < 0.1 && Math.abs(loc.lng - lng) < 0.1
-        );
+        const found = MOCK_COORD_LOOKUP.find((loc) => Math.abs(loc.lat - lat) < 0.1 && Math.abs(loc.lng - lng) < 0.1);
         if (found) return found.name;
         return `Mocked Location (${lat}, ${lng})`;
       }
@@ -236,238 +234,306 @@ function App() {
     }
     try {
       let url = 'https://maps.googleapis.com/maps/api/geocode/json?';
-      if (lat && lng) {
-        url += `latlng=${lat},${lng}`;
-      } else if (city) {
-        url += `address=${encodeURIComponent(city)}`;
-      } else {
-        return '';
-      }
-      url += `&key=YOUR_GOOGLE_MAPS_API_KEY`; // <-- Replace with your API key
+      if (lat && lng) url += `latlng=${lat},${lng}`;
+      else if (city) url += `address=${encodeURIComponent(city)}`;
+      else return '';
+      url += `&key=YOUR_GOOGLE_MAPS_API_KEY`;
       const res = await axios.get(url);
-      if (res.data && res.data.results && res.data.results.length > 0) {
-        return res.data.results[0].formatted_address;
-      }
+      if (res.data && res.data.results && res.data.results.length > 0) return res.data.results[0].formatted_address;
       return '';
     } catch {
       return '';
     }
   };
 
-  // Add locationName param to show in results
   const fetchProfessionals = async (service, lat, lng, city, locationName) => {
     try {
       let url = `/api/findProfessionals?serviceType=${encodeURIComponent(service)}`;
-      if (lat && lng) {
-        url += `&lat=${lat}&lng=${lng}`;
-      } else if (city) {
-        url += `&city=${encodeURIComponent(city)}`;
-      }
-      const res = await axios.get(url);
-      if (res.data && res.data.length > 0) {
-        const professionals = res.data
-          .map(
-            (pro) =>
-              `${pro.name} (${pro.serviceType})${pro.address ? ' - ' + pro.address : ''}${pro.phone && pro.phone !== 'N/A' ? ' - ' + pro.phone : ''}`
-          )
+      if (lat && lng) url += `&lat=${lat}&lng=${lng}`;
+      else if (city) url += `&city=${encodeURIComponent(city)}`;
+      const res = await api.get(url);
+      const list = res.data.filter((x) => x.name); // strip the meta entry
+      setFoundPros(list);
+      if (list.length > 0) {
+        const prosText = list
+          .map((pro) => `${pro.name} (${pro.serviceType}) - ${pro.address || ''}${pro.phone && pro.phone !== 'N/A' ? ' - ' + pro.phone : ''} (★ ${pro.ratingAverage?.toFixed(1) || '0.0'})`)
           .join('\n');
         setMessages((prev) => [
           ...prev,
-          {
-            sender: 'bot',
-            text: `Here are some professionals${locationName ? ' near ' + locationName : ''}:\n${professionals}`
-          }
+          { sender: 'bot', text: `Here are some professionals${locationName ? ' near ' + locationName : ''}:\n${prosText}` }
         ]);
       } else {
-        setMessages((prev) => [
-          ...prev,
-          { sender: 'bot', text: 'No professionals found nearby.' }
-        ]);
+        setMessages((prev) => [...prev, { sender: 'bot', text: 'No professionals found nearby.' }]);
       }
     } catch (err) {
-      setMessages((prev) => [
-        ...prev,
-        { sender: 'bot', text: 'Error contacting server.' }
-      ]);
+      setMessages((prev) => [...prev, { sender: 'bot', text: 'Error contacting server.' }]);
     }
   };
 
-  // Allow sending with Enter key
-  const handleInputKeyDown = (e) => {
-    if (e.key === 'Enter' && !e.shiftKey && input.trim() && step !== 'done') {
-      e.preventDefault();
-      handleSend();
+  const handleBook = async (pro) => {
+    if (!loggedIn) {
+      setShowAuth(true);
+      return;
+    }
+    try {
+      await api.post('/api/bookings', {
+        professionalId: pro.id,
+        serviceType,
+        lat: location?.lat,
+        lng: location?.lng,
+        locationName: resolvedLocationName
+      });
+      alert(`Booking request sent to ${pro.name}.`);
+      loadBookings();
+    } catch (e) {
+      alert('Booking failed: ' + (e.response?.data?.error || 'error'));
     }
   };
 
+  const handleStatus = async (id, status) => {
+    try {
+      await api.patch(`/api/bookings/${id}/status`, { status });
+      loadBookings();
+    } catch (e) {
+      alert('Update failed: ' + (e.response?.data?.error || 'error'));
+    }
+  };
+
+  const handleRate = async () => {
+    try {
+      await api.post('/api/ratings', {
+        professionalId: ratingForm.proId,
+        stars: Number(ratingForm.stars),
+        comment: ratingForm.comment
+      });
+      alert('Thanks for rating!');
+      setRatingForm({ proId: null, stars: 5, comment: '' });
+      loadBookings();
+    } catch (e) {
+      alert('Rating failed: ' + (e.response?.data?.error || 'error'));
+    }
+  };
+
+  // ---------- RENDER ----------
   return (
-    <div className="chat-container">
-      <div className="chat-box-header">
-        <span>Chatbot Demo</span>
-        <table className="chat-box-header-actions-table">
-          <tbody>
-            <tr>
-              <td>
-                <button
-                  className="refresh-icon-btn"
-                  onClick={resetChat}
-                  title="Refresh chat"
-                  tabIndex={0}
-                >
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    width="22"
-                    height="22"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="#fff"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    className="refresh-icon"
-                  >
-                    <polyline points="23 4 23 10 17 10"></polyline>
-                    <path d="M1 20a11 11 0 0 0 17.89-3"></path>
-                    <polyline points="1 20 1 14 7 14"></polyline>
-                    <path d="M23 4A11 11 0 0 0 6.11 7"></path>
-                  </svg>
-                </button>
-              </td>
-              <td>
-                <button
-                  className="minimize-btn"
-                  onClick={() => setMinimized((m) => !m)}
-                  title={minimized ? "Maximize chat" : "Minimize chat"}
-                  tabIndex={0}
-                >
-                  {minimized ? (
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                  ) : (
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="18 15 12 9 6 15"></polyline></svg>
-                  )}
-                </button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      {!minimized && (
-        <>
-          <div className="chat-box">
-            {messages.map((msg, idx) => (
-              <div key={idx} className={msg.sender}>
-                {msg.text.split('\n').map((line, i) => (
-                  <div key={i}>{line}</div>
+    <div className="page">
+      <header className="topbar">
+        <span className="brand">Smart Services</span>
+        <nav>
+          <button className={view === 'chat' ? 'nav active' : 'nav'} onClick={() => setView('chat')}>Chat</button>
+          {loggedIn && role === 'CUSTOMER' && (
+            <button className={view === 'bookings' ? 'nav active' : 'nav'} onClick={() => setView('bookings')}>My Bookings</button>
+          )}
+          {loggedIn && role === 'PROFESSIONAL' && (
+            <button className={view === 'bookings' ? 'nav active' : 'nav'} onClick={() => setView('bookings')}>Incoming</button>
+          )}
+          {loggedIn && role === 'ADMIN' && (
+            <button className={view === 'admin' ? 'nav active' : 'nav'} onClick={() => setView('admin')}>Admin</button>
+          )}
+          {!loggedIn ? (
+            <button className="nav" onClick={() => { setAuthMode('login'); setShowAuth(true); }}>Login</button>
+          ) : (
+            <button className="nav" onClick={handleLogout}>Logout ({role})</button>
+          )}
+        </nav>
+      </header>
+
+      {showAuth && (
+        <div className="modal-backdrop">
+          <div className="modal">
+            <h3>{authMode === 'login' ? 'Login' : 'Register'}</h3>
+            <input placeholder="email" value={authForm.email} onChange={(e) => setAuthForm({ ...authForm, email: e.target.value })} />
+            <input placeholder="password" type="password" value={authForm.password} onChange={(e) => setAuthForm({ ...authForm, password: e.target.value })} />
+            {authMode === 'register' && (
+              <select value={authForm.role} onChange={(e) => setAuthForm({ ...authForm, role: e.target.value })}>
+                <option value="CUSTOMER">Customer</option>
+                <option value="PROFESSIONAL">Professional</option>
+                <option value="ADMIN">Admin</option>
+              </select>
+            )}
+            <button onClick={handleAuth}>{authMode === 'login' ? 'Login' : 'Register'}</button>
+            <button className="link" onClick={() => setAuthMode(authMode === 'login' ? 'register' : 'login')}>
+              {authMode === 'login' ? 'Need an account? Register' : 'Have an account? Login'}
+            </button>
+            <button className="link" onClick={() => setShowAuth(false)}>Cancel</button>
+          </div>
+        </div>
+      )}
+
+      <main className="content">
+        {view === 'chat' && (
+          <>
+            <div className="chat-container">
+              <div className="chat-box-header">
+                <span>Chatbot Demo</span>
+                <button className="minimize-btn" onClick={() => setMinimized((m) => !m)}>{minimized ? '▢' : '—'}</button>
+              </div>
+              {!minimized && (
+                <>
+                  <div className="chat-box">
+                    {messages.map((msg, idx) => (
+                      <div key={idx} className={msg.sender}>
+                        {msg.text.split('\n').map((line, i) => <div key={i}>{line}</div>)}
+                      </div>
+                    ))}
+                    {showServiceSuggestions && (
+                      <div className="service-suggestions-dropdown">
+                        <div>Available services:</div>
+                        <div style={{ position: 'relative', margin: '8px 0' }}>
+                          <button className="service-suggestions-dropdown-btn" onClick={dropdownOpen ? handleDropdownClose : handleDropdownOpen}>
+                            {selectedService || 'Select a service'}
+                          </button>
+                          {dropdownOpen && (
+                            <div className="service-suggestions-dropdown-list" ref={dropdownRef} onScroll={handleDropdownScroll} style={{ position: 'absolute', top: '100%', left: 0, right: 0, maxHeight: '180px', overflowY: 'auto', background: '#fff', border: '1px solid #c3d0e8', borderRadius: '6px', zIndex: 10, marginTop: '2px' }}>
+                              <input type="text" className="service-suggestions-search" placeholder="Search services..." value={serviceSearch} onChange={handleServiceSearchChange} style={{ width: '96%', margin: '6px 2%', marginBottom: 6 }} autoFocus />
+                              {availableServices.length === 0 && !loadingServices && <div style={{ padding: 8, color: '#888' }}>No services found</div>}
+                              {availableServices.map((service, idx) => (
+                                <div key={idx} className="service-suggestions-dropdown-item" onClick={() => handleServiceSuggestionSelect(service)}>{service}</div>
+                              ))}
+                              {loadingServices && <div style={{ padding: 8, color: '#888' }}>Loading...</div>}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                  <div className="input-box">
+                    {step === 'askLocation' && (
+                      <div className="location-options">
+                        <button className="location-btn" onClick={handleUseCurrentLocation} disabled={step === 'done'}>📍 Use my current location</button>
+                        <div className="location-divider">or</div>
+                      </div>
+                    )}
+                    <div className="input-row">
+                      <input type="text" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && input.trim() && step !== 'done') { e.preventDefault(); handleSend(); } }} placeholder={step === 'askService' ? 'Type a service (e.g., plumber)...' : step === 'askLocation' ? 'Type your city name...' : ''} disabled={step === 'done'} />
+                      <button onClick={handleSend} disabled={step === 'done'}>Send</button>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+
+            {foundPros.length > 0 && (
+              <div className="pro-cards">
+                <h3>Professionals found</h3>
+                {foundPros.map((pro) => (
+                  <div key={pro.id} className="pro-card">
+                    <div><strong>{pro.name}</strong> — {pro.serviceType}</div>
+                    <div>📍 {pro.address}</div>
+                    <div>📞 {pro.phone && pro.phone !== 'N/A' ? pro.phone : 'N/A'}</div>
+                    <div>★ {pro.ratingAverage?.toFixed(1) || '0.0'} ({pro.ratingCount || 0})</div>
+                    <button onClick={() => handleBook(pro)} disabled={!pro.available}>{pro.available ? 'Book' : 'Unavailable'}</button>
+                  </div>
                 ))}
               </div>
+            )}
+          </>
+        )}
+
+        {view === 'bookings' && (
+          <div className="panel">
+            <h3>{role === 'CUSTOMER' ? 'My Bookings' : 'Incoming Requests'}</h3>
+            {role === 'CUSTOMER' && myBookings.map((b) => (
+              <div key={b.id} className="booking-card">
+                <div>Pro #{b.professionalId} — {b.serviceType}</div>
+                <div>Status: {b.status}</div>
+                {b.status === 'COMPLETED' && (
+                  <button onClick={() => setRatingForm({ ...ratingForm, proId: b.professionalId })}>Rate</button>
+                )}
+              </div>
             ))}
-            {/* Service suggestions dropdown with search and infinite scroll */}
-            {showServiceSuggestions && (
-              <div className="service-suggestions-dropdown">
-                <div>Available services:</div>
-                <div style={{ position: 'relative', margin: '8px 0' }}>
-                  <button
-                    className="service-suggestions-dropdown-btn"
-                    onClick={dropdownOpen ? handleDropdownClose : handleDropdownOpen}
-                  >
-                    {selectedService || "Select a service"}
-                  </button>
-                  {dropdownOpen && (
-                    <div
-                      className="service-suggestions-dropdown-list"
-                      ref={dropdownRef}
-                      onScroll={handleDropdownScroll}
-                      style={{
-                        position: 'absolute',
-                        top: '100%',
-                        left: 0,
-                        right: 0,
-                        maxHeight: '180px',
-                        overflowY: 'auto',
-                        background: '#fff',
-                        border: '1px solid #c3d0e8',
-                        borderRadius: '6px',
-                        zIndex: 10,
-                        marginTop: '2px'
-                      }}
-                    >
-                      <input
-                        type="text"
-                        className="service-suggestions-search"
-                        placeholder="Search services..."
-                        value={serviceSearch}
-                        onChange={handleServiceSearchChange}
-                        style={{ width: '96%', margin: '6px 2%', marginBottom: 6 }}
-                        autoFocus
-                      />
-                      {availableServices.length === 0 && !loadingServices && (
-                        <div style={{ padding: 8, color: '#888' }}>No services found</div>
-                      )}
-                      {availableServices.map((service, idx) => (
-                        <div
-                          key={idx}
-                          className="service-suggestions-dropdown-item"
-                          onClick={() => handleServiceSuggestionSelect(service)}
-                        >
-                          {service}
-                        </div>
-                      ))}
-                      {loadingServices && (
-                        <div style={{ padding: 8, color: '#888' }}>Loading...</div>
-                      )}
-                    </div>
-                  )}
-                </div>
+            {role === 'PROFESSIONAL' && incoming.map((b) => (
+              <div key={b.id} className="booking-card">
+                <div>Customer #{b.customerId} — {b.serviceType}</div>
+                <div>Status: {b.status}</div>
+                {b.status === 'REQUESTED' && (
+                  <>
+                    <button onClick={() => handleStatus(b.id, 'ACCEPTED')}>Accept</button>
+                    <button onClick={() => handleStatus(b.id, 'CANCELLED')}>Cancel</button>
+                  </>
+                )}
+                {b.status === 'ACCEPTED' && (
+                  <button onClick={() => handleStatus(b.id, 'COMPLETED')}>Mark Completed</button>
+                )}
               </div>
-            )}
+            ))}
           </div>
-          <div className="input-box">
-            {step === 'askLocation' && (
-              <div className="location-options">
-                <button 
-                  className="location-btn"
-                  onClick={handleUseCurrentLocation}
-                  disabled={step === 'done'}
-                >
-                  📍 Use my current location
-                </button>
-                <div className="location-divider">or</div>
-              </div>
-            )}
-            <div className="input-row">
-              <input
-                type="text"
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={handleInputKeyDown}
-                placeholder={
-                  step === 'askService'
-                    ? 'Type a service (e.g., plumber)...'
-                    : step === 'askLocation'
-                    ? 'Type your city name...'
-                    : ''
-                }
-                disabled={step === 'done'}
-              />
-              <button onClick={handleSend} disabled={step === 'done'}>
-                Send
-              </button>
+        )}
+
+        {view === 'admin' && <AdminPanel api={api} />}
+
+        {ratingForm.proId && (
+          <div className="modal-backdrop">
+            <div className="modal">
+              <h3>Rate Professional #{ratingForm.proId}</h3>
+              <select value={ratingForm.stars} onChange={(e) => setRatingForm({ ...ratingForm, stars: e.target.value })}>
+                {[1, 2, 3, 4, 5].map((s) => <option key={s} value={s}>{s} ★</option>)}
+              </select>
+              <textarea placeholder="comment" value={ratingForm.comment} onChange={(e) => setRatingForm({ ...ratingForm, comment: e.target.value })} />
+              <button onClick={handleRate}>Submit Rating</button>
+              <button className="link" onClick={() => setRatingForm({ proId: null, stars: 5, comment: '' })}>Cancel</button>
             </div>
           </div>
-        </>
-      )}
+        )}
+      </main>
+    </div>
+  );
+}
+
+function AdminPanel({ api }) {
+  const [pros, setPros] = useState([]);
+  const [form, setForm] = useState({ name: '', serviceType: '', location: '', phone: '', lat: '', lng: '' });
+  const [err, setErr] = useState('');
+
+  const load = () => api.get('/api/admin/professionals').then((r) => setPros(r.data)).catch((e) => setErr(e.response?.data?.error || 'load failed'));
+  useEffect(() => { load(); }, []);
+
+  const create = async () => {
+    try {
+      await api.post('/api/admin/professionals', {
+        ...form,
+        lat: parseFloat(form.lat) || 0,
+        lng: parseFloat(form.lng) || 0,
+        available: true
+      });
+      setForm({ name: '', serviceType: '', location: '', phone: '', lat: '', lng: '' });
+      load();
+    } catch (e) { setErr(e.response?.data?.error || 'create failed'); }
+  };
+
+  const toggle = async (p) => {
+    await api.patch(`/api/admin/professionals/${p.id}`, { available: !p.available });
+    load();
+  };
+  const del = async (id) => { await api.delete(`/api/admin/professionals/${id}`); load(); };
+
+  return (
+    <div className="panel">
+      <h3>Admin — Professionals</h3>
+      {err && <div className="err">{err}</div>}
+      <div className="admin-form">
+        <input placeholder="name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+        <input placeholder="serviceType" value={form.serviceType} onChange={(e) => setForm({ ...form, serviceType: e.target.value })} />
+        <input placeholder="location" value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} />
+        <input placeholder="phone" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+        <input placeholder="lat" value={form.lat} onChange={(e) => setForm({ ...form, lat: e.target.value })} />
+        <input placeholder="lng" value={form.lng} onChange={(e) => setForm({ ...form, lng: e.target.value })} />
+        <button onClick={create}>Add Professional</button>
+      </div>
+      <table className="admin-table">
+        <thead><tr><th>Name</th><th>Service</th><th>Location</th><th>Phone</th><th>Avail</th><th></th></tr></thead>
+        <tbody>
+          {pros.map((p) => (
+            <tr key={p.id}>
+              <td>{p.name}</td><td>{p.serviceType}</td><td>{p.location}</td><td>{p.phone}</td>
+              <td>{p.available ? 'yes' : 'no'}</td>
+              <td><button onClick={() => toggle(p)}>toggle</button><button onClick={() => del(p.id)}>delete</button></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
 
 export default App;
-
-// Simple test utility for development
-export function testFetchLocationName() {
-  // Test city mock
-  fetchLocationName(null, null, "Bangalore").then(console.log); // Bangalore, Karnataka, India
-  fetchLocationName(null, null, "UnknownCity").then(console.log); // Mocked City: UnknownCity
-  // Test coordinate mock
-  fetchLocationName(12.9716, 77.5946, null).then(console.log); // Bangalore, Karnataka, India
-  fetchLocationName(0, 0, null).then(console.log); // Mocked Location (0, 0)
-}

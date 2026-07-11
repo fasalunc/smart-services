@@ -1,24 +1,9 @@
-CREATE TABLE PROFESSIONAL (
-    ID BIGINT AUTO_INCREMENT PRIMARY KEY,
-    NAME VARCHAR(50) NOT NULL,
-    SERVICE_TYPE VARCHAR(50) NOT NULL,
-    LOCATION VARCHAR(100),
-    LAT DOUBLE,
-    LNG DOUBLE,
-    AVAILABLE BOOLEAN
-);
-
-INSERT INTO PROFESSIONAL (NAME, SERVICE_TYPE, LOCATION, LAT, LNG, AVAILABLE) VALUES
-('Ramesh','plumber','Indiranagar',12.9719,77.6412,true),
-('Anita','plumber','Koramangala',12.9352,77.6245,true),
-('Suresh','electrician','Jayanagar',12.9250,77.5938,false),
-('Kumar','plumber','Hebbal',13.0285,77.5970,true),
-('Leela','carpenter','Indiranagar',12.9719,77.6412,true);
-
-CREATE TABLE service_type (
-    ID BIGINT AUTO_INCREMENT PRIMARY KEY,
-    type VARCHAR(50) NOT NULL
-);
+INSERT INTO PROFESSIONAL (NAME, SERVICE_TYPE, LOCATION, LAT, LNG, AVAILABLE, PHONE) VALUES
+('Ramesh','plumber','Indiranagar',12.9719,77.6412,true,'+91-98450-11223'),
+('Anita','plumber','Koramangala',12.9352,77.6245,true,'+91-98450-11224'),
+('Suresh','electrician','Jayanagar',12.9250,77.5938,false,'+91-98450-11225'),
+('Kumar','plumber','Hebbal',13.0285,77.5970,true,'+91-98450-11226'),
+('Leela','carpenter','Indiranagar',12.9719,77.6412,true,'+91-98450-11227');
 
 INSERT INTO service_type (type) VALUES ('plumber');
 INSERT INTO service_type (type) VALUES ('electrician');

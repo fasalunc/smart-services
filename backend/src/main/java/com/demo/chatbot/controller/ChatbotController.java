@@ -1,14 +1,15 @@
 package com.demo.chatbot.controller;
 
-import com.demo.chatbot.service.ServiceTypeService;
-import com.demo.chatbot.service.ProfessionalService;
 import com.demo.chatbot.model.Professional;
+import com.demo.chatbot.service.GeocodingService;
+import com.demo.chatbot.service.ProfessionalService;
+import com.demo.chatbot.service.ServiceTypeService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.client.RestTemplate;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.core.env.Environment;
 
 import java.util.*;
 
@@ -16,17 +17,28 @@ import java.util.*;
 @RequestMapping("/api")
 public class ChatbotController {
 
-    @Autowired
-    private ServiceTypeService serviceTypeService;
+    private static final Logger logger = LoggerFactory.getLogger(ChatbotController.class);
 
-    @Autowired
-    private ProfessionalService professionalService;
+    private final ServiceTypeService serviceTypeService;
+    private final ProfessionalService professionalService;
+    private final GeocodingService geocodingService;
 
-    @Value("${openai.api.key}")
+    @Value("${openai.api.key:YOUR_OPENAI_API_KEY}")
     private String openaiApiKey;
 
-    @Autowired
-    private Environment env;
+    @Value("${openai.model:gpt-4o-mini}")
+    private String openaiModel;
+
+    @Value("${mock.openai:true}")
+    private boolean mockOpenAI;
+
+    public ChatbotController(ServiceTypeService serviceTypeService,
+                             ProfessionalService professionalService,
+                             GeocodingService geocodingService) {
+        this.serviceTypeService = serviceTypeService;
+        this.professionalService = professionalService;
+        this.geocodingService = geocodingService;
+    }
 
     @PostMapping("/extractServiceType")
     public Map<String, Object> extractServiceType(
@@ -43,7 +55,6 @@ public class ChatbotController {
         String serviceType = callOpenAI(prompt, serviceTypes, query);
         serviceType = serviceType != null ? serviceType.trim().toLowerCase() : "";
 
-        // Only return if it's in the allowed list
         if (!serviceTypes.contains(serviceType)) {
             serviceType = "";
         }
@@ -51,7 +62,6 @@ public class ChatbotController {
         resp.put("serviceType", serviceType);
         if (serviceType.isEmpty()) {
             resp.put("message", "Sorry, the requested service is not available. Please select from the available services below.");
-            // Pagination logic
             int fromIndex = Math.max(0, page * size);
             int toIndex = Math.min(serviceTypes.size(), fromIndex + size);
             List<String> pagedServices = fromIndex < toIndex ? serviceTypes.subList(fromIndex, toIndex) : Collections.emptyList();
@@ -64,30 +74,42 @@ public class ChatbotController {
     }
 
     @GetMapping("/findProfessionals")
-    public List<Map<String, String>> findProfessionals(
+    public List<Map<String, Object>> findProfessionals(
             @RequestParam String serviceType,
             @RequestParam(required = false) Double lat,
             @RequestParam(required = false) Double lng,
             @RequestParam(required = false) String city
     ) {
-        List<Map<String, String>> professionals = new ArrayList<>();
-        List<Professional> found = new ArrayList<>();
-
+        List<Professional> found;
+        String locationName = "";
         if (lat != null && lng != null) {
             found = professionalService.findNearest(serviceType, lat, lng);
+            locationName = geocodingService.resolveName(lat, lng, null);
         } else if (city != null && !city.isBlank()) {
             found = professionalService.findByServiceTypeAndLocation(serviceType, city);
+            locationName = geocodingService.resolveName(null, null, city);
+        } else {
+            found = Collections.emptyList();
         }
 
+        List<Map<String, Object>> result = new ArrayList<>();
         for (Professional pro : found) {
-            Map<String, String> map = new HashMap<>();
+            Map<String, Object> map = new LinkedHashMap<>();
+            map.put("id", pro.getId());
             map.put("name", pro.getName());
             map.put("serviceType", pro.getServiceType());
-            map.put("phone", "N/A"); // Add phone if available in your model
+            map.put("phone", pro.getPhone() != null ? pro.getPhone() : "N/A");
             map.put("address", pro.getLocation());
-            professionals.add(map);
+            map.put("ratingAverage", pro.getRatingAverage());
+            map.put("ratingCount", pro.getRatingCount());
+            result.add(map);
         }
-        return professionals;
+        if (!locationName.isBlank()) {
+            Map<String, Object> meta = new LinkedHashMap<>();
+            meta.put("locationName", locationName);
+            result.add(0, meta);
+        }
+        return result;
     }
 
     @PostMapping("/reloadServiceTypeCache")
@@ -97,29 +119,30 @@ public class ChatbotController {
     }
 
     private String callOpenAI(String prompt, List<String> serviceTypes, String query) {
-        // Mock OpenAI if enabled
-        boolean mockOpenAI = Boolean.parseBoolean(env.getProperty("mock.openai", "false"));
-        if (mockOpenAI) {
-            // Simple mock: match service type in user query
+        if (mockOpenAI || "YOUR_OPENAI_API_KEY".equals(openaiApiKey)) {
+            logger.info("Using MOCK OpenAI service-type extraction (mock.openai={}, keyConfigured={}).",
+                    mockOpenAI, !"YOUR_OPENAI_API_KEY".equals(openaiApiKey));
             String queryLower = query.toLowerCase();
             for (String type : serviceTypes) {
-                if (queryLower.contains(type.toLowerCase())) {
-                    return type;
-                }
+                if (queryLower.contains(type.toLowerCase())) return type;
             }
             return "";
         }
         try {
             RestTemplate restTemplate = new RestTemplate();
-            String url = "https://api.openai.com/v1/completions";
+            String url = "https://api.openai.com/v1/chat/completions";
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
             headers.setBearerAuth(openaiApiKey);
 
-            Map<String, Object> reqBody = new HashMap<>();
-            reqBody.put("model", "text-davinci-003");
-            reqBody.put("prompt", prompt);
-            reqBody.put("max_tokens", 10);
+            Map<String, Object> message = new LinkedHashMap<>();
+            message.put("role", "user");
+            message.put("content", prompt);
+
+            Map<String, Object> reqBody = new LinkedHashMap<>();
+            reqBody.put("model", openaiModel);
+            reqBody.put("messages", List.of(message));
+            reqBody.put("max_tokens", 20);
             reqBody.put("temperature", 0);
 
             HttpEntity<Map<String, Object>> entity = new HttpEntity<>(reqBody, headers);
@@ -128,11 +151,17 @@ public class ChatbotController {
             if (response.getStatusCode() == HttpStatus.OK && response.getBody() != null) {
                 List<Map<String, Object>> choices = (List<Map<String, Object>>) response.getBody().get("choices");
                 if (choices != null && !choices.isEmpty()) {
-                    return (String) choices.get(0).get("text");
+                    Map<String, Object> msg = (Map<String, Object>) choices.get(0).get("message");
+                    return (String) msg.get("content");
                 }
             }
+            logger.warn("OpenAI returned non-OK status: {}", response.getStatusCode());
         } catch (Exception e) {
-            // Log error
+            logger.warn("OpenAI call failed ({}); falling back to mock extraction.", e.getMessage());
+            String queryLower = query.toLowerCase();
+            for (String type : serviceTypes) {
+                if (queryLower.contains(type.toLowerCase())) return type;
+            }
         }
         return "";
     }
