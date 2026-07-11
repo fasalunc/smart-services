@@ -17,4 +17,8 @@ public class AppUserService {
     public List<AppUser> all() {
         return repo.findAll();
     }
+
+    public java.util.Optional<AppUser> findById(Long id) {
+        return repo.findById(id);
+    }
 }

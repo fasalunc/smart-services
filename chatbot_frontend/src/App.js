@@ -53,6 +53,12 @@ function App() {
   const [incoming, setIncoming] = useState([]);
   const [view, setView] = useState('chat'); // chat | bookings | admin
   const [ratingForm, setRatingForm] = useState({ proId: null, stars: 5, comment: '' });
+  const [toast, setToast] = useState(null); // { type: 'success'|'error', msg }
+
+  const showToast = (type, msg) => {
+    setToast({ type, msg });
+    setTimeout(() => setToast(null), 3500);
+  };
 
   useEffect(() => {
     fetch('/config.json')
@@ -82,7 +88,7 @@ function App() {
       setAuthForm({ email: '', password: '', role: 'CUSTOMER' });
       loadBookings();
     } catch (err) {
-      alert('Auth failed: ' + (err.response?.data?.error || 'check credentials'));
+      showToast('error', 'Sign-in failed: ' + (err.response?.data?.error || 'check your credentials'));
     }
   };
 
@@ -255,15 +261,12 @@ function App() {
       const list = res.data.filter((x) => x.name); // strip the meta entry
       setFoundPros(list);
       if (list.length > 0) {
-        const prosText = list
-          .map((pro) => `${pro.name} (${pro.serviceType}) - ${pro.address || ''}${pro.phone && pro.phone !== 'N/A' ? ' - ' + pro.phone : ''} (★ ${pro.ratingAverage?.toFixed(1) || '0.0'})`)
-          .join('\n');
         setMessages((prev) => [
           ...prev,
-          { sender: 'bot', text: `Here are some professionals${locationName ? ' near ' + locationName : ''}:\n${prosText}` }
+          { sender: 'bot', text: `I found ${list.length} ${service}${list.length > 1 ? 's' : ''}${locationName ? ' near ' + locationName : ''}. See the cards below and tap Book on the one you like. 👇` }
         ]);
       } else {
-        setMessages((prev) => [...prev, { sender: 'bot', text: 'No professionals found nearby.' }]);
+        setMessages((prev) => [...prev, { sender: 'bot', text: `Sorry, I couldn't find any ${service}s${locationName ? ' near ' + locationName : ''} right now. Try another city or service.` }]);
       }
     } catch (err) {
       setMessages((prev) => [...prev, { sender: 'bot', text: 'Error contacting server.' }]);
@@ -283,10 +286,10 @@ function App() {
         lng: location?.lng,
         locationName: resolvedLocationName
       });
-      alert(`Booking request sent to ${pro.name}.`);
+      showToast('success', `Booking request sent to ${pro.name}.`);
       loadBookings();
     } catch (e) {
-      alert('Booking failed: ' + (e.response?.data?.error || 'error'));
+      showToast('error', 'Booking failed: ' + (e.response?.data?.error || 'please try again'));
     }
   };
 
@@ -295,7 +298,7 @@ function App() {
       await api.patch(`/api/bookings/${id}/status`, { status });
       loadBookings();
     } catch (e) {
-      alert('Update failed: ' + (e.response?.data?.error || 'error'));
+      showToast('error', 'Update failed: ' + (e.response?.data?.error || 'please try again'));
     }
   };
 
@@ -306,17 +309,18 @@ function App() {
         stars: Number(ratingForm.stars),
         comment: ratingForm.comment
       });
-      alert('Thanks for rating!');
+      showToast('success', 'Thanks for your rating!');
       setRatingForm({ proId: null, stars: 5, comment: '' });
       loadBookings();
     } catch (e) {
-      alert('Rating failed: ' + (e.response?.data?.error || 'error'));
+      showToast('error', 'Rating failed: ' + (e.response?.data?.error || 'please try again'));
     }
   };
 
   // ---------- RENDER ----------
   return (
     <div className="page">
+      {toast && <div className={`toast toast-${toast.type}`}>{toast.msg}</div>}
       <header className="topbar">
         <span className="brand">Smart Services</span>
         <nav>
@@ -365,7 +369,7 @@ function App() {
           <>
             <div className="chat-container">
               <div className="chat-box-header">
-                <span>Chatbot Demo</span>
+                <span>💬 Find a Professional</span>
                 <button className="minimize-btn" onClick={() => setMinimized((m) => !m)}>{minimized ? '▢' : '—'}</button>
               </div>
               {!minimized && (
@@ -433,24 +437,37 @@ function App() {
         {view === 'bookings' && (
           <div className="panel">
             <h3>{role === 'CUSTOMER' ? 'My Bookings' : 'Incoming Requests'}</h3>
+            {role === 'CUSTOMER' && myBookings.length === 0 && (
+              <div className="empty-state">You have no bookings yet. Head to Chat to find a professional.</div>
+            )}
+            {role === 'PROFESSIONAL' && incoming.length === 0 && (
+              <div className="empty-state">No incoming requests right now.</div>
+            )}
             {role === 'CUSTOMER' && myBookings.map((b) => (
               <div key={b.id} className="booking-card">
-                <div>Pro #{b.professionalId} — {b.serviceType}</div>
-                <div>Status: {b.status}</div>
+                <div className="booking-top">
+                  <strong>{b.professionalName || `Pro #${b.professionalId}`}</strong>
+                  <span className={`status-badge status-${(b.status || '').toLowerCase()}`}>{b.status}</span>
+                </div>
+                <div className="booking-meta">{b.serviceType}{b.locationName ? ` · ${b.locationName}` : ''}</div>
+                {b.professionalPhone && b.professionalPhone !== 'N/A' && <div className="booking-meta">📞 {b.professionalPhone}</div>}
                 {b.status === 'COMPLETED' && (
-                  <button onClick={() => setRatingForm({ ...ratingForm, proId: b.professionalId })}>Rate</button>
+                  <button onClick={() => setRatingForm({ ...ratingForm, proId: b.professionalId })}>Rate this pro</button>
                 )}
               </div>
             ))}
             {role === 'PROFESSIONAL' && incoming.map((b) => (
               <div key={b.id} className="booking-card">
-                <div>Customer #{b.customerId} — {b.serviceType}</div>
-                <div>Status: {b.status}</div>
+                <div className="booking-top">
+                  <strong>{b.customerEmail || `Customer #${b.customerId}`}</strong>
+                  <span className={`status-badge status-${(b.status || '').toLowerCase()}`}>{b.status}</span>
+                </div>
+                <div className="booking-meta">{b.serviceType}{b.locationName ? ` · ${b.locationName}` : ''}</div>
                 {b.status === 'REQUESTED' && (
-                  <>
+                  <div className="booking-actions">
                     <button onClick={() => handleStatus(b.id, 'ACCEPTED')}>Accept</button>
-                    <button onClick={() => handleStatus(b.id, 'CANCELLED')}>Cancel</button>
-                  </>
+                    <button className="btn-danger" onClick={() => handleStatus(b.id, 'CANCELLED')}>Decline</button>
+                  </div>
                 )}
                 {b.status === 'ACCEPTED' && (
                   <button onClick={() => handleStatus(b.id, 'COMPLETED')}>Mark Completed</button>

@@ -86,8 +86,14 @@ public class ChatbotController {
             found = professionalService.findNearest(serviceType, lat, lng);
             locationName = geocodingService.resolveName(lat, lng, null);
         } else if (city != null && !city.isBlank()) {
-            found = professionalService.findByServiceTypeAndLocation(serviceType, city);
             locationName = geocodingService.resolveName(null, null, city);
+            double[] coords = geocodingService.resolveCoordinates(city);
+            if (coords != null) {
+                found = professionalService.findNearest(serviceType, coords[0], coords[1]);
+            } else {
+                // fall back to exact location-string match if the city can't be geocoded
+                found = professionalService.findByServiceTypeAndLocation(serviceType, city);
+            }
         } else {
             found = Collections.emptyList();
         }
@@ -102,6 +108,7 @@ public class ChatbotController {
             map.put("address", pro.getLocation());
             map.put("ratingAverage", pro.getRatingAverage());
             map.put("ratingCount", pro.getRatingCount());
+            map.put("available", pro.isAvailable());
             result.add(map);
         }
         if (!locationName.isBlank()) {

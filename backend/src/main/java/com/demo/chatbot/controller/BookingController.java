@@ -22,10 +22,30 @@ public class BookingController {
 
     private final BookingService bookingService;
     private final ProfessionalService professionalService;
+    private final com.demo.chatbot.service.AppUserService appUserService;
 
-    public BookingController(BookingService bookingService, ProfessionalService professionalService) {
+    public BookingController(BookingService bookingService, ProfessionalService professionalService,
+                            com.demo.chatbot.service.AppUserService appUserService) {
         this.bookingService = bookingService;
         this.professionalService = professionalService;
+        this.appUserService = appUserService;
+    }
+
+    private Map<String, Object> toView(Booking b) {
+        Map<String, Object> m = new java.util.LinkedHashMap<>();
+        m.put("id", b.getId());
+        m.put("customerId", b.getCustomerId());
+        m.put("professionalId", b.getProfessionalId());
+        m.put("serviceType", b.getServiceType());
+        m.put("locationName", b.getLocationName());
+        m.put("status", b.getStatus());
+        m.put("note", b.getNote());
+        m.put("createdAt", b.getCreatedAt());
+        professionalService.findById(b.getProfessionalId())
+                .ifPresent(p -> { m.put("professionalName", p.getName()); m.put("professionalPhone", p.getPhone()); });
+        appUserService.findById(b.getCustomerId())
+                .ifPresent(u -> m.put("customerEmail", u.getEmail()));
+        return m;
     }
 
     public record BookingRequest(
@@ -50,15 +70,15 @@ public class BookingController {
     }
 
     @GetMapping("/me")
-    public List<Booking> mine(@AuthenticationPrincipal JwtPrincipal principal) {
-        return bookingService.forCustomer(principal.getUserId());
+    public List<Map<String, Object>> mine(@AuthenticationPrincipal JwtPrincipal principal) {
+        return bookingService.forCustomer(principal.getUserId()).stream().map(this::toView).toList();
     }
 
     @GetMapping("/professional/me")
-    public List<Booking> incoming(@AuthenticationPrincipal JwtPrincipal principal) {
+    public List<Map<String, Object>> incoming(@AuthenticationPrincipal JwtPrincipal principal) {
         Optional<Professional> pro = professionalService.findByAppUserId(principal.getUserId());
         if (pro.isEmpty()) return List.of();
-        return bookingService.forProfessional(pro.get().getId());
+        return bookingService.forProfessional(pro.get().getId()).stream().map(this::toView).toList();
     }
 
     @PatchMapping("/{id}/status")

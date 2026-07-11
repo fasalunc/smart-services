@@ -315,7 +315,37 @@ body {
   flex-direction: column;
   gap: 6px;
 }
-.booking-card > div { font-size: 0.92rem; }
+.booking-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.booking-top strong { font-size: 1rem; }
+.booking-meta { font-size: 0.86rem; color: var(--text-dim); }
+.booking-actions { display: flex; gap: 8px; }
+
+.status-badge {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.status-requested { background: var(--warn-soft); color: #fbbf24; }
+.status-accepted  { background: var(--primary-soft); color: #a5b4fc; }
+.status-completed { background: var(--success-soft); color: #4ade80; }
+.status-cancelled { background: var(--danger-soft); color: #fca5a5; }
+
+.empty-state {
+  text-align: center;
+  color: var(--text-dim);
+  padding: 30px 16px;
+  font-size: 0.94rem;
+  background: var(--surface-2);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.btn-danger { background: var(--danger) !important; }
+.btn-danger:hover { filter: brightness(1.1); }
 .booking-card button {
   align-self: flex-start;
   margin-top: 6px;
@@ -459,4 +489,26 @@ body {
 @media (max-width: 560px) {
   .topbar { padding: 12px 16px; flex-wrap: wrap; gap: 10px; }
   .content { padding: 18px 14px 40px; }
+}
+
+/* ---------- Toast ---------- */
+.toast {
+  position: fixed;
+  top: 74px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 200;
+  padding: 12px 20px;
+  border-radius: var(--radius-sm);
+  font-size: 0.9rem;
+  font-weight: 600;
+  box-shadow: var(--shadow);
+  animation: toast-in 0.25s ease;
+  max-width: 90vw;
+}
+.toast-success { background: var(--success); color: #04210f; }
+.toast-error { background: var(--danger); color: #fff; }
+@keyframes toast-in {
+  from { opacity: 0; transform: translate(-50%, -10px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
 }

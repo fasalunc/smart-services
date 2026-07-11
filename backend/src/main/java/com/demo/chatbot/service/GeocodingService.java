@@ -77,6 +77,44 @@ public class GeocodingService {
         }
     }
 
+    /**
+     * Resolve a city string to representative coordinates so that
+     * city-based search can reuse the same nearest-professional logic as
+     * GPS-based search. Returns null if it cannot be resolved.
+     */
+    public double[] resolveCoordinates(String city) {
+        if (city == null || city.isBlank()) return null;
+        if (!mockMaps) {
+            try {
+                String url = "https://maps.googleapis.com/maps/api/geocode/json?address="
+                        + java.net.URLEncoder.encode(city, java.nio.charset.StandardCharsets.UTF_8)
+                        + "&key=" + mapsApiKey;
+                RestTemplate rt = new RestTemplate();
+                Map<String, Object> resp = rt.getForObject(url, Map.class);
+                if (resp != null && "OK".equals(resp.get("status"))) {
+                    List<Map<String, Object>> results = (List<Map<String, Object>>) resp.get("results");
+                    if (results != null && !results.isEmpty()) {
+                        Map<String, Object> geometry = (Map<String, Object>) results.get(0).get("geometry");
+                        Map<String, Object> loc = (Map<String, Object>) geometry.get("location");
+                        return new double[]{((Number) loc.get("lat")).doubleValue(), ((Number) loc.get("lng")).doubleValue()};
+                    }
+                }
+                logger.warn("Geocoding API returned no coordinates for '{}'; falling back to mock.", city);
+            } catch (Exception e) {
+                logger.warn("Geocoding coordinate lookup failed ({}); falling back to mock.", e.getMessage());
+            }
+        }
+        // mock / fallback: match against known cities
+        String key = city.trim().toLowerCase();
+        for (Map<String, Object> loc : COORD_LOOKUP) {
+            String name = ((String) loc.get("name")).toLowerCase();
+            if (name.startsWith(key) || key.contains(name.split(",")[0])) {
+                return new double[]{(double) loc.get("lat"), (double) loc.get("lng")};
+            }
+        }
+        return null;
+    }
+
     private String mockResolve(Double lat, Double lng, String city) {
         if (city != null && !city.isBlank()) {
             String key = city.trim().toLowerCase();
