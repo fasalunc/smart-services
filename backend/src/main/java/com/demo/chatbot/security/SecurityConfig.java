@@ -23,7 +23,7 @@ public class SecurityConfig {
 
     private final com.demo.chatbot.service.AuthService authService;
 
-    @Value("${app.cors.allowed-origins:http://localhost:3000,http://localhost:80,http://frontend:80}")
+    @Value("${app.cors.allowed-origins:http://localhost:3000,http://localhost,http://localhost:80,http://127.0.0.1:3000,http://127.0.0.1,http://frontend}")
     private String allowedOrigins;
 
     public SecurityConfig(com.demo.chatbot.service.AuthService authService) {
@@ -52,7 +52,9 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration cfg = new CorsConfiguration();
-        cfg.setAllowedOrigins(Arrays.asList(allowedOrigins.split(",")));
+        // Use origin PATTERNS so this works with allowCredentials(true) and
+        // tolerates localhost with or without an explicit port.
+        cfg.setAllowedOriginPatterns(Arrays.asList(allowedOrigins.split(",")));
         cfg.setAllowedMethods(List.of("GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"));
         cfg.setAllowedHeaders(List.of("*"));
         cfg.setAllowCredentials(true);
