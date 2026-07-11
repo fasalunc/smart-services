@@ -86,22 +86,31 @@ body {
   width: 100%;
   max-width: 960px;
   margin: 0 auto;
-  padding: 28px 20px 60px;
+  padding: 24px 20px 32px;
   display: flex;
   flex-direction: column;
   gap: 24px;
 }
 
+/* Chat view fills the available viewport height instead of floating */
+.content:has(.chat-container) {
+  max-width: 720px;
+}
+
 /* ---------- Chat card ---------- */
 .chat-container {
   width: 100%;
-  max-width: 560px;
   margin: 0 auto;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  /* fill the space between the top bar and the bottom of the window */
+  height: calc(100vh - 130px);
+  min-height: 420px;
 }
 
 .chat-box-header {
@@ -129,7 +138,7 @@ body {
 
 .chat-box {
   padding: 20px 18px;
-  height: 380px;
+  flex: 1;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
