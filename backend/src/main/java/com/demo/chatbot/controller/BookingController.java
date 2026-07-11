@@ -2,8 +2,10 @@ package com.demo.chatbot.controller;
 
 import com.demo.chatbot.model.Booking;
 import com.demo.chatbot.model.BookingStatus;
+import com.demo.chatbot.model.Professional;
 import com.demo.chatbot.security.JwtPrincipal;
 import com.demo.chatbot.service.BookingService;
+import com.demo.chatbot.service.ProfessionalService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import org.springframework.http.ResponseEntity;
@@ -12,15 +14,18 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 @RestController
 @RequestMapping("/api/bookings")
 public class BookingController {
 
     private final BookingService bookingService;
+    private final ProfessionalService professionalService;
 
-    public BookingController(BookingService bookingService) {
+    public BookingController(BookingService bookingService, ProfessionalService professionalService) {
         this.bookingService = bookingService;
+        this.professionalService = professionalService;
     }
 
     public record BookingRequest(
@@ -51,7 +56,9 @@ public class BookingController {
 
     @GetMapping("/professional/me")
     public List<Booking> incoming(@AuthenticationPrincipal JwtPrincipal principal) {
-        return bookingService.forProfessional(principal.getUserId());
+        Optional<Professional> pro = professionalService.findByAppUserId(principal.getUserId());
+        if (pro.isEmpty()) return List.of();
+        return bookingService.forProfessional(pro.get().getId());
     }
 
     @PatchMapping("/{id}/status")
@@ -59,7 +66,12 @@ public class BookingController {
                                          @PathVariable Long id,
                                          @RequestBody Map<String, String> body) {
         Booking existing = bookingService.forId(id);
-        if (!"ADMIN".equals(principal.getRole()) && !existing.getProfessionalId().equals(principal.getUserId())) {
+        // only the professional assigned (or admin) may change status
+        boolean isOwner = principal.getUserId().equals(existing.getProfessionalId())
+                || professionalService.findByAppUserId(principal.getUserId())
+                    .map(p -> p.getId().equals(existing.getProfessionalId()))
+                    .orElse(false);
+        if (!"ADMIN".equals(principal.getRole()) && !isOwner) {
             return ResponseEntity.status(403).body(Map.of("error", "Not authorized"));
         }
         BookingStatus status = BookingStatus.valueOf(body.get("status"));

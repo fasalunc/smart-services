@@ -43,6 +43,12 @@ public class ProfessionalService {
         return repo.findById(id);
     }
 
+    public Optional<Professional> findByAppUserId(Long appUserId) {
+        return repo.findAll().stream()
+                .filter(p -> appUserId != null && appUserId.equals(p.getAppUserId()))
+                .findFirst();
+    }
+
     public Professional save(Professional p) {
         return repo.save(p);
     }

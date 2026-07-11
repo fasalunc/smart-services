@@ -4,13 +4,11 @@ import com.demo.chatbot.model.ServiceType;
 import com.demo.chatbot.repository.ServiceTypeRepository;
 import org.springframework.stereotype.Service;
 
-import jakarta.annotation.PostConstruct;
 import java.util.*;
 import java.util.stream.Collectors;
 
 @Service
 public class ServiceTypeService {
-    private List<String> serviceTypeCache = new ArrayList<>();
 
     private final ServiceTypeRepository serviceTypeRepository;
 
@@ -18,19 +16,18 @@ public class ServiceTypeService {
         this.serviceTypeRepository = serviceTypeRepository;
     }
 
-    @PostConstruct
-    public void init() {
-        reloadCache();
-    }
-
+    /**
+     * Returns the live service-type catalog. The table is tiny and changes
+     * rarely, so we query directly instead of caching at startup — this
+     * avoids any race with deferred SQL initialization (data.sql).
+     */
     public List<String> getAllServiceTypes() {
-        return new ArrayList<>(serviceTypeCache);
+        return serviceTypeRepository.findAll().stream()
+                .map(ServiceType::getType)
+                .collect(Collectors.toList());
     }
 
     public void reloadCache() {
-        List<ServiceType> all = serviceTypeRepository.findAll();
-        serviceTypeCache = all.stream()
-                .map(ServiceType::getType)
-                .collect(Collectors.toList());
+        // no-op kept for API compatibility with the admin reload endpoint
     }
 }
