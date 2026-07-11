@@ -51,6 +51,31 @@ In `.env`:
 - `GOOGLE_MAPS_API_KEY=...` and `MOCK_MAPS=false` → real geocoding.
 - `JWT_SECRET` → set a long random string in any non-dev deployment.
 
+## Demo accounts (seeded automatically)
+On first `docker compose up` (fresh Postgres volume) — or on every H2 dev boot —
+the database is seeded with test data: 12 professionals across Bengaluru,
+3 demo users, sample bookings and ratings.
+
+| Email                 | Password      | Role        | Notes                                  |
+|-----------------------|---------------|-------------|----------------------------------------|
+| `admin@smart.test`    | `password123` | ADMIN       |                                        |
+| `pro@smart.test`      | `password123` | PROFESSIONAL| linked to "Leela" (carpenter)          |
+| `customer@smart.test`| `password123` | CUSTOMER    | has sample bookings + a rating         |
+
+Try: log in as the customer → ask the bot for "plumber" → share a Bengaluru
+location → book a pro → after a pro marks it COMPLETED, rate them. Or log in as
+the pro to accept/incoming requests, or as admin to manage professionals.
+
+## Database seeding notes
+- **H2 (dev):** Spring runs `data.sql` on every boot (ephemeral DB, so no
+  duplicates). Great for quick local testing.
+- **Postgres (prod profile):** the `postgres` service mounts `./postgres/` into
+  `/docker-entrypoint-initdb.d`. The container runs `schema.sql` then `seed.sql`
+  **once**, on first volume creation only. Both are idempotent
+  (`IF NOT EXISTS` / `ON CONFLICT DO NOTHING`), so re-running is safe.
+  To wipe and reseed: `docker compose down -v && docker compose up --build`.
+  Hibernate uses `ddl-auto=none` against this managed schema.
+
 ## Roles & API summary
 Register at `POST /api/auth/register` (body: `email`, `password`, `role`
 = CUSTOMER | PROFESSIONAL | ADMIN). Login at `POST /api/auth/login` returns a
